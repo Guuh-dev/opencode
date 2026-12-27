@@ -265,6 +265,7 @@ const layer = Layer.effect(
       // A path that is textually under a cwd on another machine is still this server's own.
       const internal =
         (located.place.environment.id === workingDirectory.environment.id &&
+          workingDirectory.absolute !== rules.parse(workingDirectory.absolute).root &&
           FSUtil.contains(workingDirectory.absolute, absolute, rules)) ||
         (worktree !== rules.parse(worktree).root && FSUtil.contains(worktree, absolute, rules))
       if (internal) {
