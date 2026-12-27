@@ -526,7 +526,9 @@ export const layer = Layer.effect(
     ): Effect.fn.Return<Result, Failure> {
       const context = trigger.context
       const messages = background?.messages ?? context.messages
-      const split = splitConversation(messages, keep)
+      // Never retain more tail tokens than the compaction budget allows; otherwise small windows loop forever.
+      const effectiveKeep = Math.min(keep, Math.max(0, tailLimit(budget)))
+      const split = splitConversation(messages, effectiveKeep)
       if (split === undefined) return yield* Effect.fail(NOTHING_TO_COMPACT)
       // A background summary covers all of its messages; what follows them is kept when it is swapped in.
       const keepID = background ? undefined : split.keepID
@@ -1126,8 +1128,10 @@ const recentStart = (
   if (latestInput > 0) return latestInput
 
   // One exchange, nothing older. Summarize it all and keep nothing, unless a previous summary already
-  // kept recent text, in which case keep everything and summarize only the summary before it.
-  return previous && SessionRecentText.kept(previous) ? 0 : entries.length
+  // kept recent text that still fits within `keep`, in which case keep everything and summarize only the summary.
+  const previousKept = previous ? SessionRecentText.kept(previous) : undefined
+  if (previousKept && Token.estimate(previousKept) <= keep) return 0
+  return entries.length
 }
 
 const oldestToDrop = <T>(items: ReadonlyArray<T>, size: (item: T) => number, budget: number) => {
