@@ -396,7 +396,18 @@ const makeCrossSpawnSpawner = Effect.gen(function* () {
       const exited = Deferred.makeUnsafe<readonly [code: number | null, signal: NodeJS.Signals | null]>()
       // cross-spawn throws instead of spawning when a line break would reach cmd.exe (for a .cmd or .bat on Windows),
       // which can't pass it on.
-      const launched = Result.try(() => launch(file, command.args.map(unwrap), opts))
+      const rawArgs = command.args.map(unwrap)
+      const isCmdC =
+        process.platform === "win32" &&
+        !opts.shell &&
+        opts.windowsVerbatimArguments === undefined &&
+        (path.basename(file).toLowerCase() === "cmd.exe" || path.basename(file).toLowerCase() === "cmd") &&
+        rawArgs.length === 2 &&
+        rawArgs[0].toLowerCase() === "/c"
+      // cmd.exe does not unescape MSVCRT \" sequences; pass /d /s /c "<raw>" verbatim so quoted arguments stay intact.
+      const spawnArgs = isCmdC ? ["/d", "/s", "/c", `"${rawArgs[1]}"`] : rawArgs
+      const spawnOpts = isCmdC ? { ...opts, windowsVerbatimArguments: true } : opts
+      const launched = Result.try(() => launch(file, spawnArgs, spawnOpts))
       if (Result.isFailure(launched)) {
         resume(Effect.fail(toPlatformError("spawn", launched.failure as NodeJS.ErrnoException, command)))
         return
